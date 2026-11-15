@@ -116,6 +116,7 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
   const addedRef = useRef(0);
   const markedRef = useRef(0);
   const inflightRef = useRef(new Set<string>());
+  const autoRetryRef = useRef(new Map<string, number>());
 
   const targetLang = useAppStore((s) => s.targetLang);
   const knownLang = useAppStore((s) => s.knownLang);
@@ -163,6 +164,23 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
 
   // Fetch translation for the current line (deduped by an in-flight set so
   // state only updates asynchronously, from the request callbacks).
+  /** Transient AI blips heal themselves: clear the error after a short
+   *  backoff so the effect re-requests, up to two automatic attempts. */
+  function scheduleAutoRetry(text: string) {
+    const attempts = autoRetryRef.current.get(text) ?? 0;
+    if (attempts >= 2) return; // manual "Try again" remains available
+    autoRetryRef.current.set(text, attempts + 1);
+    setTimeout(
+      () =>
+        setTranslations((prev) => {
+          const next = { ...prev };
+          delete next[text];
+          return next;
+        }),
+      2500 + attempts * 1500,
+    );
+  }
+
   useEffect(() => {
     if (!line || checkpoint) return;
     const text = line.text;
@@ -177,13 +195,17 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
         lines: [text],
       })
       .then((res) => {
-        const first = res.results[0];
+        const first = res.results[0] ?? null;
         setTranslations((prev) =>
-          first ? { ...prev, [text]: { status: "ready", data: first } } : { ...prev, [text]: { status: "error" } },
+          first
+            ? { ...prev, [text]: { status: "ready", data: first } }
+            : { ...prev, [text]: { status: "error" } },
         );
+        if (!first) scheduleAutoRetry(text);
       })
       .catch(() => {
         setTranslations((prev) => ({ ...prev, [text]: { status: "error" } }));
+        scheduleAutoRetry(text);
       })
       .finally(() => {
         inflightRef.current.delete(text);
@@ -312,6 +334,7 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
 
   function retry() {
     if (!line) return;
+    autoRetryRef.current.delete(line.text);
     setTranslations((prev) => {
       const next = { ...prev };
       delete next[line.text];
@@ -639,8 +662,9 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
                 </div>
               ) : state.status === "error" ? (
                 <div className="flex flex-col items-center gap-4 py-8 text-center">
-                  <p className="text-sm text-muted-foreground">
-                    The translation service hiccuped on this line.
+                  <p className="text-sm text-muted-foreground">The translation service hiccuped on this line.</p>
+                  <p className="max-w-sm text-xs text-muted-foreground">
+                    It usually recovers within a few seconds — we retry automatically. Or tap Try again now.
                   </p>
                   <Button variant="outline" className="gap-2 rounded-full" onClick={retry}>
                     <RotateCcw className="size-4" /> Try again

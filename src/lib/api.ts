@@ -90,11 +90,23 @@ export const api = {
   songs: {
     search: (q: string) =>
       getJSON<{ tracks: TrackSummary[] }>(`/api/songs/search?q=${encodeURIComponent(q)}`).then((d) => d.tracks),
-    lyrics: (id: string) => getJSON<LyricsResponse>(`/api/songs/lyrics?id=${encodeURIComponent(id)}`),
+    // track/artist act as fallback hints when the track id vanished from the
+    // lyrics library — the server then looks the song up by name instead.
+    lyrics: (id: string, track?: string, artist?: string) => {
+      const params = new URLSearchParams();
+      if (track) params.set("track", track);
+      if (artist) params.set("artist", artist);
+      const qs = params.toString();
+      return getJSON<LyricsResponse>(
+        `/api/songs/lyrics?id=${encodeURIComponent(id)}${qs ? `&${qs}` : ""}`,
+      );
+    },
   },
   learn: {
+    // The server may return a partial batch (null entries for lines the AI
+    // could not echo back exactly); the UI auto-retries those lines.
     translate: (body: { songTitle: string; artist: string; targetLang: string; knownLang: string; lines: string[] }) =>
-      postJSON<{ results: TranslateLineResult[] }>("/api/learn/translate", body),
+      postJSON<{ results: (TranslateLineResult | null)[]; partial?: boolean }>("/api/learn/translate", body),
   },
   tts: {
     // Per-language cloud voice (native pronunciation for the language).

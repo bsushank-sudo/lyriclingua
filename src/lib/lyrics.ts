@@ -20,19 +20,53 @@ export interface TrackRecord {
   syncedLyrics?: string | null;
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
+async function fetchJson<T>(url: string, attempts = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": UA, Accept: "application/json" },
+        signal: ctrl.signal,
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`Lyrics API responded with ${res.status}`);
+      return (await res.json()) as T;
+    } catch (err) {
+      lastErr = err;
+      // One quick retry smooths over transient network blips / rate limits.
+      if (attempt < attempts - 1) await new Promise((r) => setTimeout(r, 700));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("The lyrics service is unreachable.");
+}
+
+// --- cache helpers: a database hiccup must never break a lyrics request -----
+
+async function readLyricsCache(id: string): Promise<TrackRecord | null> {
+  if (!db) return null;
   try {
-    const res = await fetch(url, {
-      headers: { "User-Agent": UA, Accept: "application/json" },
-      signal: ctrl.signal,
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`Lyrics API responded with ${res.status}`);
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
+    const row = await db.lyricsCache.findUnique({ where: { id } });
+    return row ? (JSON.parse(row.data) as TrackRecord) : null;
+  } catch (err) {
+    console.warn(
+      "[lyriclingua] lyrics cache unavailable — serving straight from the lyrics service:",
+      err instanceof Error ? err.message : err,
+    );
+    return null;
+  }
+}
+
+async function writeLyricsCache(id: string, rec: TrackRecord): Promise<void> {
+  if (!db) return;
+  try {
+    // Anonymous content cache, keyed by public track id only.
+    await db.lyricsCache.upsert({ where: { id }, create: { id, data: JSON.stringify(rec) }, update: {} });
+  } catch {
+    // Cache writes are best-effort; failures are safely ignored.
   }
 }
 
@@ -60,16 +94,46 @@ export async function searchTracks(q: string): Promise<TrackSummary[]> {
     }));
 }
 
-export async function getTrack(id: string): Promise<TrackRecord> {
-  const cached = await db.lyricsCache.findUnique({ where: { id } });
-  if (cached) return JSON.parse(cached.data) as TrackRecord;
-  const rec = await fetchJson<TrackRecord>(`${BASE}/get/${encodeURIComponent(id)}`);
-  // Anonymous content cache, keyed by public track id only.
-  await db.lyricsCache.upsert({
-    where: { id },
-    create: { id, data: JSON.stringify(rec) },
-    update: {},
-  });
+function hasLyrics(rec: TrackRecord): boolean {
+  return Boolean((rec.plainLyrics && rec.plainLyrics.trim()) || (rec.syncedLyrics && rec.syncedLyrics.trim()));
+}
+
+/**
+ * Fetch a track's full record. Tries the id first; if that id is gone (or the
+ * record has no lyrics), falls back to searching by track/artist name so a
+ * removed id still resolves to usable lyrics.
+ */
+export async function getTrack(
+  id: string,
+  fallback?: { trackName?: string; artistName?: string },
+): Promise<TrackRecord> {
+  const cached = await readLyricsCache(id);
+  if (cached && hasLyrics(cached) && !cached.instrumental) return cached;
+
+  let rec: TrackRecord | null = null;
+  try {
+    rec = await fetchJson<TrackRecord>(`${BASE}/get/${encodeURIComponent(id)}`);
+  } catch {
+    rec = null; // id may have been removed — try the name-based lookup below
+  }
+
+  if ((!rec || !hasLyrics(rec) || rec.instrumental) && fallback?.trackName) {
+    try {
+      const params = new URLSearchParams({ track_name: fallback.trackName });
+      if (fallback.artistName) params.set("artist_name", fallback.artistName);
+      const found = await fetchJson<TrackRecord[]>(`${BASE}/search?${params.toString()}`);
+      const match = found.find((r) => hasLyrics(r) && !r.instrumental);
+      if (match) rec = match;
+    } catch {
+      // keep whatever the direct lookup returned (possibly nothing)
+    }
+  }
+
+  if (!rec || !hasLyrics(rec) || rec.instrumental) {
+    throw new Error("No lyrics are available for this track. Try another version of the song.");
+  }
+
+  await writeLyricsCache(id, rec);
   return rec;
 }
 

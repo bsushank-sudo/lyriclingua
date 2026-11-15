@@ -82,11 +82,25 @@ AI-generated cloze cards. Everything is exportable as JSON / clearable in-app.
   `npm run build` = `prisma generate && prisma db push && next build`, so Neon tables
   are created automatically on first build.
 - **Neon** — free project, copy the **pooled** connection string into `DATABASE_URL`
-  (Vercel/Netlify env var). See `DEPLOY.md` in this zip for the 10-minute walkthrough.
+  (Vercel/Netlify env var). Append `&connect_timeout=15`: Neon's free tier suspends
+  idle compute, and the longer timeout makes database wake-ups gentle instead of
+  fatal. See `DEPLOY.md` in this zip for the 10-minute walkthrough.
 - **AI features** (translations, word breakdowns, tutor, AI cards, AI voice) use
   `z-ai-web-dev-sdk` on the server; optionally add a `.z-ai-config` with your own
   OpenAI-compatible credentials. Without it the app still fully works using cached
   translations and browser/cloud voices.
+
+## 5b. Resilience — degraded modes never break the lesson
+
+| Failure | Behaviour |
+|---|---|
+| Neon unreachable / `DATABASE_URL` missing | lyrics fetched straight from the lyrics service (cache skipped), AI translations still generated (just uncached), accounts report "unavailable" — app continues in guest mode |
+| Track id vanished from the lyrics library | automatic title/artist fallback lookup finds another version of the same song |
+| Lyrics service briefly busy / rate-limited | one automatic retry, then an inline **Retry** card in the app (never a dead end) |
+| AI translation blips on a line | server re-aligns drifted echoes (unicode/punctuation) and salvages partial batches; client auto-retries with backoff (twice) before showing a manual **Try again** — hiccups heal themselves in seconds |
+
+Rationale: the database only ever holds accounts + anonymous caches — never learning
+progress — so no server-side failure can lose data or block a study session.
 
 ## 6. Key files
 

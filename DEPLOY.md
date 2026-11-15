@@ -107,3 +107,24 @@ voice are served through the `z-ai-web-dev-sdk`. To enable them on your host, cr
   password. Progress, words and flashcards stay in each learner's browser (localStorage).
 - **Costs**: Neon's free tier and Vercel/Netlify's free hobby tiers are enough for personal use.
 - **Custom domain**: attach it in Vercel/Netlify settings; HTTPS is automatic.
+
+---
+
+## Troubleshooting
+
+**"Lyrics could not be loaded" / lyrics fail while search works.**
+The lyrics request reads a cache in your database before calling the lyrics service. If Neon's free tier suspended the compute (it sleeps after inactivity), the first database connection can time out and — in older versions — that broke the route. This build is resilient: the cache is best-effort, lyrics load straight from the lyrics service, and you'll see a **Retry** card in the app. To make wake-ups gentler, add `&connect_timeout=15` to your Neon URL (see `.env.example`) and redeploy.
+
+**Accounts say "unavailable (DATABASE_URL is not configured)".**
+The env var isn't set for the *runtime* (or the build never ran `prisma db push`). Set `DATABASE_URL` in Vercel/Netlify environment variables and redeploy — the first build creates the tables. Meanwhile the app keeps working in guest mode; progress never leaves the browser.
+
+**A specific song won't load lyrics.**
+Some versions in the lyrics library have no lyric text (instrumentals, live cuts). Pick another version of the song in the results list — the app already retries once and falls back to a title/artist lookup automatically.
+
+**"The translation service hiccuped on this line."**
+That's a transient AI blip on one line, and this build treats it as self-healing: the request
+is retried automatically (with backoff) up to twice in the background — it usually recovers
+within a few seconds without you doing anything. A "Try again" button remains for immediate
+manual retry. The server also re-aligns drifted responses (e.g. the AI echoing curly
+apostrophes instead of straight ones) and salvages partial batches instead of failing whole
+requests, and only complete translations are cached.

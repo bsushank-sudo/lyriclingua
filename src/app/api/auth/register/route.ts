@@ -25,6 +25,16 @@ export async function POST(req: NextRequest) {
     }
     const { username, password } = parsed.data;
 
+    if (!db) {
+      return NextResponse.json(
+        {
+          error:
+            "Accounts are unavailable on this host (DATABASE_URL is not configured). You can still use the app without an account — your progress stays on this device.",
+        },
+        { status: 503 },
+      );
+    }
+
     const existing = await db.user.findUnique({ where: { username } });
     if (existing) {
       return NextResponse.json({ error: "That username is already taken." }, { status: 409 });

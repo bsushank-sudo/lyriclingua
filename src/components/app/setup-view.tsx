@@ -8,6 +8,7 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  CloudOff,
   ListMusic,
   Loader2,
   Music4,
@@ -203,6 +204,8 @@ export function SetupView({ onStart }: { onStart: (session: LearningSession) => 
 
   const [selected, setSelected] = useState<LyricsResponse | null>(null);
   const [loadingLyrics, setLoadingLyrics] = useState(false);
+  const [lyricsError, setLyricsError] = useState<string | null>(null);
+  const [failedTrack, setFailedTrack] = useState<{ id: string; trackName: string; artistName: string } | null>(null);
   const [lineOption, setLineOption] = useState<LineOption>("1");
   const [startAdjust, setStartAdjust] = useState(0);
   const configRef = useRef<HTMLDivElement>(null);
@@ -250,16 +253,22 @@ export function SetupView({ onStart }: { onStart: (session: LearningSession) => 
   async function selectTrack(t: { id: string; trackName: string; artistName: string }) {
     setLoadingLyrics(true);
     setSelected(null);
+    setLyricsError(null);
     setStartAdjust(0);
     try {
-      const data = await api.songs.lyrics(t.id);
+      // track/artist hints let the server recover when the id vanished.
+      const data = await api.songs.lyrics(t.id, t.trackName, t.artistName);
       setSelected(data);
+      setFailedTrack(null);
       // Keep the shelf's total-line count fresh (only for songs already there).
       if (useAppStore.getState().songs[t.id]) {
         useAppStore.getState().updateSongTotal(t.id, data.lines.length);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not load lyrics.");
+      const msg = err instanceof Error ? err.message : "Could not load lyrics.";
+      setLyricsError(msg);
+      setFailedTrack(t);
+      toast.error(msg);
     } finally {
       setLoadingLyrics(false);
     }
@@ -492,6 +501,35 @@ export function SetupView({ onStart }: { onStart: (session: LearningSession) => 
               </button>
             ))}
           </div>
+        </section>
+      )}
+
+      {/* Lyrics loading error — retry instead of a dead end */}
+      {lyricsError && !loadingLyrics && !selected && failedTrack && (
+        <section ref={configRef} className="space-y-4">
+          <Card className="border-destructive/40">
+            <CardContent className="flex flex-col gap-4 pt-6 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-destructive/10 text-destructive">
+                  <CloudOff className="size-5" />
+                </span>
+                <div className="space-y-1">
+                  <p className="font-medium">Lyrics could not be loaded</p>
+                  <p className="text-sm text-muted-foreground">
+                    {lyricsError} Pick another version of the song from the results, or retry — sometimes the lyrics
+                    service is briefly busy.
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline"
+                className="gap-2 rounded-full"
+                onClick={() => failedTrack && void selectTrack(failedTrack)}
+              >
+                <RotateCcw className="size-4" /> Retry
+              </Button>
+            </CardContent>
+          </Card>
         </section>
       )}
 

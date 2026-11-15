@@ -16,6 +16,16 @@ export async function POST(req: NextRequest) {
     }
     const { username, password } = parsed.data;
 
+    if (!db) {
+      return NextResponse.json(
+        {
+          error:
+            "Accounts are unavailable on this host (DATABASE_URL is not configured). You can still use the app without an account.",
+        },
+        { status: 503 },
+      );
+    }
+
     const user = await db.user.findUnique({ where: { username } });
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return NextResponse.json({ error: "Invalid username or password." }, { status: 401 });

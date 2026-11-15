@@ -20,13 +20,30 @@ export function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(candidate, expected);
 }
 
+// Used only when no database is reachable: sessions still work, they just
+// won't survive a server restart. Progress lives in the browser anyway.
+let ephemeralSecret: string | null = null;
+
 async function getSecret(): Promise<string> {
   if (process.env.AUTH_SECRET) return process.env.AUTH_SECRET;
-  const row = await db.keyValue.findUnique({ where: { key: "auth_secret" } });
-  if (row) return row.value;
-  const secret = crypto.randomBytes(32).toString("hex");
-  await db.keyValue.create({ data: { key: "auth_secret", value: secret } });
-  return secret;
+  if (!db) {
+    if (!ephemeralSecret) ephemeralSecret = crypto.randomBytes(32).toString("hex");
+    return ephemeralSecret;
+  }
+  try {
+    const row = await db.keyValue.findUnique({ where: { key: "auth_secret" } });
+    if (row) return row.value;
+    const secret = crypto.randomBytes(32).toString("hex");
+    await db.keyValue.create({ data: { key: "auth_secret", value: secret } });
+    return secret;
+  } catch (err) {
+    console.warn(
+      "[lyriclingua] auth secret store unavailable — using an ephemeral in-memory secret:",
+      err instanceof Error ? err.message : err,
+    );
+    if (!ephemeralSecret) ephemeralSecret = crypto.randomBytes(32).toString("hex");
+    return ephemeralSecret;
+  }
 }
 
 export async function createSessionToken(userId: string): Promise<string> {
