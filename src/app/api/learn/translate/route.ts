@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { chatJson } from "@/lib/llm";
+import { isAiNotConfigured } from "@/lib/zai";
+import { machineTranslateLines } from "@/lib/mt";
 
 const bodySchema = z.object({
   songTitle: z.string().trim().min(1).max(200),
@@ -88,7 +90,37 @@ function align<T extends { line: string }>(results: T[], lines: string[]): { hit
   return { hit, missing };
 }
 
+// --------------------------------------------------------------------------
+// Zero-configuration fallback. A fresh Vercel/Netlify deploy has no AI
+// credentials; rather than failing every line, the batch is translated by
+// the free machine translator (MyMemory, Google secondary). Machine results
+// are never cached — once the host configures the AI service, learners
+// immediately get the richer AI treatment (word breakdowns etc.).
+// --------------------------------------------------------------------------
+
+async function machineFallback(
+  lines: string[],
+  targetLang: string,
+  knownLang: string,
+  aiNotConfigured: boolean,
+): Promise<NextResponse | null> {
+  const translated = await machineTranslateLines(lines, targetLang, knownLang);
+  const anyOk = translated.some(Boolean);
+  if (!anyOk) return null;
+  const missing = translated.map((r, i) => (r ? -1 : i)).filter((i) => i >= 0);
+  return NextResponse.json({
+    results: translated,
+    engine: "machine",
+    missing,
+    partial: missing.length > 0,
+    notice: aiNotConfigured
+      ? "AI is not configured on this host, so lines use the free machine translator (no word-by-word breakdown). Add ZAI_BASE_URL + ZAI_API_KEY to enable it — see DEPLOY.md, step 6."
+      : "The AI service was unreachable, so lines use the free machine translator (no word-by-word breakdown).",
+  });
+}
+
 export async function POST(req: NextRequest) {
+  let aiNotConfigured = false;
   try {
     const parsed = bodySchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
@@ -119,8 +151,23 @@ export async function POST(req: NextRequest) {
     }
 
     const userPrompt = JSON.stringify({ song: songTitle, artist, targetLanguage: targetLang, knownLanguage: knownLang, lines });
-    // Two corrective retries inside chatJson smooth over transient AI blips.
-    const data = await chatJson(systemPrompt(targetLang, knownLang), userPrompt, (raw) => resultSchema.parse(raw), 2);
+    type AiResult = z.infer<typeof resultSchema>;
+    let data: AiResult;
+    try {
+      // Two corrective retries inside chatJson smooth over transient AI blips.
+      data = await chatJson(systemPrompt(targetLang, knownLang), userPrompt, (raw) => resultSchema.parse(raw), 2);
+    } catch (aiErr) {
+      // AI unavailable (no credentials, unreachable endpoint, persistent
+      // failure): the free machine translator keeps the lesson flowing.
+      aiNotConfigured = isAiNotConfigured(aiErr);
+      console.warn(
+        "[lyriclingua] AI translation failed — trying the free machine translator:",
+        aiErr instanceof Error ? aiErr.message : aiErr,
+      );
+      const fallback = await machineFallback(lines, targetLang, knownLang, aiNotConfigured);
+      if (fallback) return fallback;
+      throw aiErr;
+    }
 
     let { hit, missing } = align(data.results, lines);
 
@@ -143,6 +190,10 @@ export async function POST(req: NextRequest) {
     }
 
     if (hit.size === 0) {
+      // Even the AI path produced nothing usable — machine-translate as a
+      // last resort before giving up.
+      const fallback = await machineFallback(lines, targetLang, knownLang, false);
+      if (fallback) return fallback;
       return NextResponse.json(
         { error: "The translation service hiccuped on this line. It usually recovers within a few seconds — try again." },
         { status: 502 },
@@ -163,15 +214,24 @@ export async function POST(req: NextRequest) {
           // Cache writes are best-effort; failures are safely ignored.
         }
       }
-      return NextResponse.json({ results: aligned, cached: false });
+      return NextResponse.json({ results: aligned, cached: false, engine: "ai" });
     }
 
     // Partial success: serve every line that did translate. The client shows
     // an inline retry for the missing ones.
     const partial = lines.map((_, i) => hit.get(i) ?? null);
-    return NextResponse.json({ results: partial, missing, partial: true });
+    return NextResponse.json({ results: partial, missing, partial: true, engine: "ai" });
   } catch (err) {
     console.error("translate error:", err);
+    if (aiNotConfigured) {
+      return NextResponse.json(
+        {
+          error:
+            "Translation is not available on this host: the AI service is not configured and the free machine translator could not be reached. Add ZAI_BASE_URL + ZAI_API_KEY (see DEPLOY.md, step 6) and try again.",
+        },
+        { status: 503 },
+      );
+    }
     return NextResponse.json(
       { error: "The translation service hiccuped on this line. It usually recovers within a few seconds — try again." },
       { status: 502 },

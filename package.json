@@ -1,6 +1,6 @@
 {
   "name": "lyriclingua",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "LyricLingua — learn languages through song lyrics, line by line. Local-first progress, optional accounts, Neon Postgres backend.",
   "scripts": {

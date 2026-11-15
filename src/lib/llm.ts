@@ -1,4 +1,4 @@
-import { getZAI } from "@/lib/zai";
+import { aiFromEnv, getZAI } from "@/lib/zai";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
@@ -23,6 +23,25 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 type Zai = Awaited<ReturnType<typeof getZAI>>;
 
 /**
+ * Request body for a chat completion.
+ *
+ * - The sandbox's built-in endpoint understands the `thinking` toggle, so it
+ *   is sent whenever the client is file-configured.
+ * - When configured through env vars (Vercel/Netlify + a bring-your-own
+ *   OpenAI-compatible endpoint), unknown fields are best omitted, and an
+ *   explicit `ZAI_MODEL` (if the operator set one) is passed through.
+ */
+function chatBody(messages: ChatMessage[]): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    messages: messages.map((m) => ({ role: m.role, content: m.content })),
+  };
+  const model = (process.env.ZAI_MODEL ?? "").trim();
+  if (model) body.model = model;
+  else if (!aiFromEnv()) body.thinking = { type: "disabled" };
+  return body;
+}
+
+/**
  * One chat completion with up to 3 attempts. Empty replies are always
  * retried; thrown errors only when they look transient.
  */
@@ -32,10 +51,9 @@ async function completionsWithRetry(zai: Zai, messages: ChatMessage[]): Promise<
   for (let attempt = 1; attempt <= 3; attempt++) {
     if (attempt > 1) await sleep(400 * attempt);
     try {
-      const completion = await zai.chat.completions.create({
-        messages: messages.map((m) => ({ role: m.role, content: m.content })),
-        thinking: { type: "disabled" },
-      });
+      const completion = await zai.chat.completions.create(
+        chatBody(messages) as Parameters<typeof zai.chat.completions.create>[0],
+      );
       const content = completion.choices[0]?.message?.content ?? "";
       if (content.trim()) return content;
       lastError = new Error("The AI returned an empty response");

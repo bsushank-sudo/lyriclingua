@@ -210,6 +210,22 @@ export function SetupView({ onStart }: { onStart: (session: LearningSession) => 
   const [startAdjust, setStartAdjust] = useState(0);
   const configRef = useRef<HTMLDivElement>(null);
 
+  const [aiOff, setAiOff] = useState(false);
+
+  // --- AI availability probe (hosts like Vercel/Netlify need env-var config) ---
+  useEffect(() => {
+    let live = true;
+    fetch("/api/ai-status")
+      .then((r) => r.json())
+      .then((d: { configured?: boolean }) => {
+        if (live && d.configured === false) setAiOff(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+
   // --- song search (debounced) ---
   useEffect(() => {
     const seq = ++seqRef.current;
@@ -373,6 +389,18 @@ export function SetupView({ onStart }: { onStart: (session: LearningSession) => 
               </Select>
             </label>
           </div>
+
+          {aiOff && (
+            <div className="flex max-w-xl items-start gap-3 rounded-2xl border border-dashed border-amber-500/40 bg-amber-500/5 p-4 text-sm">
+              <CloudOff className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+              <p className="leading-relaxed text-muted-foreground">
+                <span className="font-medium text-foreground">AI lessons are off on this host.</span> Lines will use a
+                free machine translator (no word-by-word breakdown, tutor or AI cloze cards). Two environment
+                variables unlock the full experience — see <span className="font-mono text-xs">DEPLOY.md</span>, step
+                6.
+              </p>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2 pt-1">
             <Badge variant="secondary" className="gap-1.5 font-normal">

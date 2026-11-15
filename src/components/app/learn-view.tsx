@@ -82,7 +82,7 @@ function EnginePill({ engine, voiceLang }: { engine: Engine; voiceLang?: string 
 
 type TranslationState =
   | { status: "loading" }
-  | { status: "error" }
+  | { status: "error"; message?: string }
   | { status: "ready"; data: TranslateLineResult };
 
 /** Where a chunk ends: shows "mark as done & next lines" or the song finale. */
@@ -199,12 +199,15 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
         setTranslations((prev) =>
           first
             ? { ...prev, [text]: { status: "ready", data: first } }
-            : { ...prev, [text]: { status: "error" } },
+            : { ...prev, [text]: { status: "error", message: res.notice } },
         );
         if (!first) scheduleAutoRetry(text);
       })
-      .catch(() => {
-        setTranslations((prev) => ({ ...prev, [text]: { status: "error" } }));
+      .catch((err) => {
+        setTranslations((prev) => ({
+          ...prev,
+          [text]: { status: "error", message: err instanceof Error ? err.message : undefined },
+        }));
         scheduleAutoRetry(text);
       })
       .finally(() => {
@@ -662,7 +665,9 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
                 </div>
               ) : state.status === "error" ? (
                 <div className="flex flex-col items-center gap-4 py-8 text-center">
-                  <p className="text-sm text-muted-foreground">The translation service hiccuped on this line.</p>
+                  <p className="text-sm text-muted-foreground">
+                    {state.message ?? "The translation service hiccuped on this line."}
+                  </p>
                   <p className="max-w-sm text-xs text-muted-foreground">
                     It usually recovers within a few seconds — we retry automatically. Or tap Try again now.
                   </p>
@@ -708,21 +713,29 @@ export function LearnView({ session, onExit, onFinish, onSessionAdvance, onLineC
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       Every word, explained — tap a word
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      {state.data.words.map((w, i) => (
-                        <WordChip
-                          key={`${w.word}-${i}`}
-                          word={w}
-                          lang={targetLang}
-                          added={wordIds.has(`${targetLang}:${w.word.toLowerCase()}`)}
-                          onToggle={toggleWord}
-                        />
-                      ))}
-                    </div>
-                    {state.data.words.length > 0 && (
-                      <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={addAllWords}>
-                        <Plus className="size-3.5" /> Add all {state.data.words.length} words to log
-                      </Button>
+                    {state.data.words.length === 0 ? (
+                      <p className="rounded-lg border border-dashed px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+                        Word-by-word breakdown is turned off on this host — the line above was translated by the free
+                        machine translator. It unlocks automatically once the AI service is configured
+                        (ZAI_BASE_URL + ZAI_API_KEY — see DEPLOY.md, step 6).
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap gap-2">
+                          {state.data.words.map((w, i) => (
+                            <WordChip
+                              key={`${w.word}-${i}`}
+                              word={w}
+                              lang={targetLang}
+                              added={wordIds.has(`${targetLang}:${w.word.toLowerCase()}`)}
+                              onToggle={toggleWord}
+                            />
+                          ))}
+                        </div>
+                        <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={addAllWords}>
+                          <Plus className="size-3.5" /> Add all {state.data.words.length} words to log
+                        </Button>
+                      </>
                     )}
                   </div>
                 </>

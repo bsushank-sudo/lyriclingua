@@ -97,7 +97,9 @@ AI-generated cloze cards. Everything is exportable as JSON / clearable in-app.
 | Neon unreachable / `DATABASE_URL` missing | lyrics fetched straight from the lyrics service (cache skipped), AI translations still generated (just uncached), accounts report "unavailable" — app continues in guest mode |
 | Track id vanished from the lyrics library | automatic title/artist fallback lookup finds another version of the same song |
 | Lyrics service briefly busy / rate-limited | one automatic retry, then an inline **Retry** card in the app (never a dead end) |
-| AI translation blips on a line | server re-aligns drifted echoes (unicode/punctuation) and salvages partial batches; client auto-retries with backoff (twice) before showing a manual **Try again** — hiccups heal themselves in seconds |
+| AI translation blips on a line | server re-aligns drifted echoes (unicode/punctuation) and salvages partial batches; transient service errors retried with backoff server-side; client auto-retries twice more before showing a manual **Try again** |
+| AI service not configured (fresh PaaS deploy: no `.z-ai-config`, no `ZAI_*` env vars) | line translations transparently fall back to a free machine translator (MyMemory primary, Google secondary) — translation-only, `words: []`, machine results never cached so they upgrade automatically once `ZAI_BASE_URL`/`ZAI_API_KEY`/`ZAI_MODEL` are set; tutor and AI cloze cards answer with a clear setup hint; an amber banner on the home screen explains the state |
+| Both the AI service and the free machine translators unreachable | a single honest error with the exact setup steps; auto/manual retry remains available |
 
 Rationale: the database only ever holds accounts + anonymous caches — never learning
 progress — so no server-side failure can lose data or block a study session.

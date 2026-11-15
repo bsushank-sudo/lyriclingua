@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { chatJson } from "@/lib/llm";
+import { isAiNotConfigured } from "@/lib/zai";
 
 const bodySchema = z.object({
   words: z
@@ -62,6 +63,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ cards: data.cards });
   } catch (err) {
     console.error("flashcards error:", err);
+    if (isAiNotConfigured(err)) {
+      return NextResponse.json(
+        {
+          error:
+            "AI cloze cards are not configured on this host (ZAI_BASE_URL + ZAI_API_KEY — see DEPLOY.md, step 6). Your word-log flashcards keep working without it.",
+        },
+        { status: 503 },
+      );
+    }
     return NextResponse.json(
       { error: "Could not generate AI cards. Please try again." },
       { status: 502 },

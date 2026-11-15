@@ -79,27 +79,44 @@ cp .env.example .env        # then paste your Neon pooled URL into DATABASE_URL
   **Mark as done & next line / Go to homepage** flow.
 - Check Neon → **Tables**: `User`, `KeyValue`, `LyricsCache`, `TranslationCache` exist.
 
-## Step 6 (optional) — Enable the AI-powered lessons
+## Step 6 — Enable the AI-powered lessons (recommended, ~2 minutes)
 
-AI line translations, word-by-word breakdowns, the tutor chat, AI flashcards and the basic AI
-voice are served through the `z-ai-web-dev-sdk`. To enable them on your host, create a
-**`.z-ai-config`** file in the project root:
+The AI service powers **word-by-word breakdowns, the tutor chat, AI cloze flashcards and
+idiomatic translations**. Without it the app still runs: lyric lines fall back to a free
+machine translator (translation only — no word breakdown, no tutor, no AI cards), and the
+home screen shows an "AI lessons are off on this host" hint. On PaaS hosts, configure it
+with **environment variables** (no file needed):
 
-```json
-{
-  "baseUrl": "https://your-openai-compatible-endpoint/v1",
-  "apiKey": "YOUR_API_KEY",
-  "chatId": "",
-  "userId": ""
-}
-```
+**Vercel** → Settings → Environment Variables, then redeploy:
 
-- On **Vercel/Netlify with Git**: commit the file to your private repo (it is listed in
-  `.gitignore` — force-add it with `git add -f .z-ai-config`), or keep it out of Git and use the
-  CLI deploy which uploads the folder as-is.
-- Without it, the app still fully works for: accounts, song search, lyric lessons with cached
-  translations, flashcards from your word log, and pronunciation via browser device voices /
-  the per-language cloud voice.
+| Variable | Value |
+|---|---|
+| `ZAI_BASE_URL` | e.g. `https://api.groq.com/openai/v1` (Groq) |
+| `ZAI_API_KEY` | the API key from that provider |
+| `ZAI_MODEL` | the model name, e.g. `llama-3.3-70b-versatile` |
+
+**Netlify** → Site configuration → Environment variables — same three variables.
+
+Any **OpenAI-compatible chat endpoint** works. Good options:
+
+- **Groq** (https://console.groq.com) — generous free tier, fast; e.g. model `llama-3.3-70b-versatile`.
+- **OpenRouter** (https://openrouter.ai) — has free models; base URL `https://openrouter.ai/api/v1`.
+- **OpenAI** (https://platform.openai.com) — base URL `https://api.openai.com/v1`, e.g. model `gpt-4o-mini`.
+- **Z.ai public API** (https://z.ai) — base URL `https://api.z.ai/api/paas/v4`.
+
+Notes:
+- `ZAI_MODEL` is required by most providers (the sandbox's built-in endpoint doesn't need
+  one, which is why the preview works without it).
+- Prefer a cheap/quick model — translations are short, structured JSON tasks.
+- Self-hosting instead? Create a `.z-ai-config` file in the project root with
+  `{"baseUrl": "...", "apiKey": "...", "chatId": "", "userId": ""}` — the app picks it up
+  automatically (see `.z-ai-config.example`).
+- Optional booster for the zero-config fallback mode: `MT_EMAIL=you@example.com` lifts the
+  free machine translator's daily quota (MyMemory).
+
+**What works with no AI configured at all:** accounts, song search, synced lyrics,
+line translations via the free machine translator, pronunciation (browser device voices +
+the per-language cloud voice), your song shelf, the word log and word-log flashcards.
 
 ## Notes
 
@@ -127,11 +144,17 @@ is retried automatically (with backoff) up to twice in the background — it usu
 within a few seconds without you doing anything. A "Try again" button remains for immediate
 manual retry. The server also re-aligns drifted responses (e.g. the AI echoing curly
 apostrophes instead of straight ones) and salvages partial batches instead of failing whole
-requests, and only complete translations are cached. Server-side, transient AI-service errors (timeouts, rate limits, dropped sockets) are retried with backoff before they can ever surface.
+requests, and only complete translations are cached. Server-side, transient AI-service errors
+(timeouts, rate limits, dropped sockets) are retried with backoff before they can ever surface.
 
-**"No version matching ^1.x.y found" / dependency install fails on Netlify or Vercel.**
-The bundled `bun.lock` is regenerated against the exact `package.json` in this ZIP (v1.0.1), so `bun install` resolves cleanly. If you change dependency versions yourself, regenerate the lockfile before pushing:
-```bash
-bun install --lockfile-only   # or plain: bun install
-```
-then commit `package.json` and `bun.lock` **together**. (An earlier build shipped two typo-ed specifiers — `@radix-ui/react-aspect-ratio ^1.7.1` and `@radix-ui/react-toggle-group ^1.2.10`, which do not exist on npm; this build corrects them to `^1.1.7` / `^1.1.10`.)
+**Translations work but there's no word-by-word breakdown / an "AI lessons are off" hint.**
+The AI service isn't configured on that host. Lines are being translated by the built-in free
+machine translator (translation only). Set `ZAI_BASE_URL`, `ZAI_API_KEY` and `ZAI_MODEL` —
+see step 6 — and redeploy; the full experience unlocks instantly (old machine translations
+are never cached, so they upgrade automatically).
+
+**"Translation is not available on this host..." (hard error).**
+The AI service is not configured AND the free machine translator couldn't be reached (its
+public endpoints are quota-limited or blocked from some datacenter IPs). Configure the AI
+service (step 6) — that's the reliable path. As an optional booster for the fallback mode,
+`MT_EMAIL` raises the machine translator's daily quota.

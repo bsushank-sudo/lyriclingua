@@ -36,6 +36,7 @@ export interface TranslateLineResult {
   translation: string;
   romanization: string | null;
   words: TranslateWord[];
+  engine?: "ai" | "machine";
 }
 
 export interface AiCardApi {
@@ -104,9 +105,16 @@ export const api = {
   },
   learn: {
     // The server may return a partial batch (null entries for lines the AI
-    // could not echo back exactly); the UI auto-retries those lines.
+    // could not echo back exactly); the UI auto-retries those lines. When the
+    // AI service is unavailable, `engine: "machine"` marks lines translated
+    // by the free machine translator (translation only, no word breakdown).
     translate: (body: { songTitle: string; artist: string; targetLang: string; knownLang: string; lines: string[] }) =>
-      postJSON<{ results: (TranslateLineResult | null)[]; partial?: boolean }>("/api/learn/translate", body),
+      postJSON<{
+        results: (TranslateLineResult | null)[];
+        partial?: boolean;
+        engine?: "ai" | "machine";
+        notice?: string;
+      }>("/api/learn/translate", body),
   },
   tts: {
     // Per-language cloud voice (native pronunciation for the language).

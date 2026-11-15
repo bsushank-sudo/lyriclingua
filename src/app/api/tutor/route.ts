@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { chatText } from "@/lib/llm";
+import { isAiNotConfigured } from "@/lib/zai";
 
 const bodySchema = z.object({
   messages: z
@@ -59,6 +60,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ reply });
   } catch (err) {
     console.error("tutor error:", err);
+    if (isAiNotConfigured(err)) {
+      return NextResponse.json(
+        {
+          error:
+            "The AI tutor is not configured on this host. Add ZAI_BASE_URL + ZAI_API_KEY (see DEPLOY.md, step 6) to enable it.",
+        },
+        { status: 503 },
+      );
+    }
     return NextResponse.json({ error: "The tutor could not reply. Please try again." }, { status: 502 });
   }
 }
