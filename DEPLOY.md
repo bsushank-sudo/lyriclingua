@@ -25,12 +25,13 @@ Vercel is the smoothest path; Netlify works with their Next.js runtime as well.
    It contains **`-pooler`** and ends with **`sslmode=require`** — that is the one to use with
    serverless hosts (Vercel/Netlify). Copy it somewhere safe.
 
-> The app creates its tables automatically during the first build (`prisma db push` runs in the
-> build script), so you do not need to create anything in the Neon console.
+> Initialize the tables separately with `npm run db:push` after configuring `DATABASE_URL`
+> for the intended database. Builds do not connect to or modify the database.
 
 ## Step 2 — Set up the folder
 
-No build-time secrets are required except the database URL.
+No database connection is required during the build. Database-backed features require
+`DATABASE_URL` at runtime and an initialized schema.
 
 ```bash
 # optional, local preview:
@@ -47,9 +48,8 @@ cp .env.example .env        # then paste your Neon pooled URL into DATABASE_URL
 2. In the Vercel project: **Settings → Environment Variables → Add**:
    - `DATABASE_URL` = your Neon pooled connection string
 3. Deploy (or redeploy). The build command in `package.json` already runs
-   `prisma generate && prisma db push && next build`, which:
+   `prisma generate && next build`, which:
    - generates the Prisma client for Neon Postgres,
-   - creates the tables in your Neon database on the first build,
    - builds the Next.js app.
 4. Open your `*.vercel.app` URL — sign up with a username + password and start learning.
 
@@ -66,7 +66,7 @@ cp .env.example .env        # then paste your Neon pooled URL into DATABASE_URL
    Netlify detects Next.js and installs its Next.js runtime automatically.
 3. **Site configuration → Environment variables**: add
    - `DATABASE_URL` = your Neon pooled connection string
-4. Deploy. The first build creates the tables in Neon; later builds are no-ops.
+4. Initialize the intended database separately with `npm run db:push`, then deploy.
 
 > If Netlify's runtime shows an incompatibility warning with your Next.js version, prefer Vercel
 > (made by the Next.js team) — everything else is identical.
