@@ -127,4 +127,11 @@ is retried automatically (with backoff) up to twice in the background — it usu
 within a few seconds without you doing anything. A "Try again" button remains for immediate
 manual retry. The server also re-aligns drifted responses (e.g. the AI echoing curly
 apostrophes instead of straight ones) and salvages partial batches instead of failing whole
-requests, and only complete translations are cached.
+requests, and only complete translations are cached. Server-side, transient AI-service errors (timeouts, rate limits, dropped sockets) are retried with backoff before they can ever surface.
+
+**"No version matching ^1.x.y found" / dependency install fails on Netlify or Vercel.**
+The bundled `bun.lock` is regenerated against the exact `package.json` in this ZIP (v1.0.1), so `bun install` resolves cleanly. If you change dependency versions yourself, regenerate the lockfile before pushing:
+```bash
+bun install --lockfile-only   # or plain: bun install
+```
+then commit `package.json` and `bun.lock` **together**. (An earlier build shipped two typo-ed specifiers — `@radix-ui/react-aspect-ratio ^1.7.1` and `@radix-ui/react-toggle-group ^1.2.10`, which do not exist on npm; this build corrects them to `^1.1.7` / `^1.1.10`.)
