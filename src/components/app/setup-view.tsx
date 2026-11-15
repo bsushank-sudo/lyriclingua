@@ -213,12 +213,15 @@ export function SetupView({ onStart }: { onStart: (session: LearningSession) => 
   const [aiOff, setAiOff] = useState(false);
 
   // --- AI availability probe (hosts like Vercel/Netlify need env-var config) ---
+  // /api/ai-status answers at request time: it runs a one-word test call
+  // through the exact production path, so this banner only shows when the
+  // AI service really is failing on this host — not on stale assumptions.
   useEffect(() => {
     let live = true;
-    fetch("/api/ai-status")
+    fetch("/api/ai-status", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d: { configured?: boolean }) => {
-        if (live && d.configured === false) setAiOff(true);
+      .then((d: { testCall?: { ok: boolean; error?: string } }) => {
+        if (live && d.testCall && d.testCall.ok === false) setAiOff(true);
       })
       .catch(() => undefined);
     return () => {
@@ -395,9 +398,12 @@ export function SetupView({ onStart }: { onStart: (session: LearningSession) => 
               <CloudOff className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
               <p className="leading-relaxed text-muted-foreground">
                 <span className="font-medium text-foreground">AI lessons are off on this host.</span> Lines will use a
-                free machine translator (no word-by-word breakdown, tutor or AI cloze cards). Two environment
-                variables unlock the full experience — see <span className="font-mono text-xs">DEPLOY.md</span>, step
-                6.
+                free machine translator (no word-by-word breakdown, tutor or AI cloze cards). Set{" "}
+                <span className="font-mono text-xs">ZAI_BASE_URL</span>,{" "}
+                <span className="font-mono text-xs">ZAI_API_KEY</span> and{" "}
+                <span className="font-mono text-xs">ZAI_MODEL</span> to unlock the full experience — check{" "}
+                <span className="font-mono text-xs">/api/ai-status</span> and <span className="font-mono text-xs">DEPLOY.md</span>,
+                step 6.
               </p>
             </div>
           )}

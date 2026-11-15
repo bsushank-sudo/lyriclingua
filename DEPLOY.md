@@ -97,6 +97,15 @@ with **environment variables** (no file needed):
 
 **Netlify** → Site configuration → Environment variables — same three variables.
 
+**Verify it took effect:** after redeploying, open `https://your-app.vercel.app/api/ai-status`
+— a tiny, secret-free diagnostic route. It reports, read live at request time (never cached,
+never evaluated at build time): whether the runtime sees `ZAI_BASE_URL` / `ZAI_API_KEY` /
+`ZAI_MODEL` (true/false each), the host of the resolved base URL (host only — keys are never
+returned), and whether a one-word test call to your provider succeeded, with the provider's
+own error message if it failed. If that page says everything is fine, lessons are fully
+AI-powered; if not, its output tells you exactly which variable is missing or what the
+provider rejected.
+
 Any **OpenAI-compatible chat endpoint** works. Good options:
 
 - **Groq** (https://console.groq.com) — generous free tier, fast; e.g. model `llama-3.3-70b-versatile`.
@@ -108,6 +117,10 @@ Notes:
 - `ZAI_MODEL` is required by most providers (the sandbox's built-in endpoint doesn't need
   one, which is why the preview works without it).
 - Prefer a cheap/quick model — translations are short, structured JSON tasks.
+- `ZAI_BASE_URL` must include the version path — the app appends `/chat/completions` to it.
+  `https://api.openai.com/v1` ✓ — `https://api.openai.com` ✗.
+- Optional `ZAI_TIMEOUT_MS` (default `15000`) bounds each provider call; the AI routes also
+  declare Vercel's maximum function duration so long batches aren't cut off early.
 - Self-hosting instead? Create a `.z-ai-config` file in the project root with
   `{"baseUrl": "...", "apiKey": "...", "chatId": "", "userId": ""}` — the app picks it up
   automatically (see `.z-ai-config.example`).
@@ -147,11 +160,25 @@ apostrophes instead of straight ones) and salvages partial batches instead of fa
 requests, and only complete translations are cached. Server-side, transient AI-service errors
 (timeouts, rate limits, dropped sockets) are retried with backoff before they can ever surface.
 
+**"AI env vars are set but the app still says word-by-word breakdown is off."**
+Three things conspired here, all fixed in v1.0.3: (1) an older build force-sent a
+non-standard `thinking` field that strict OpenAI-compatible providers (OpenAI, Groq, …)
+reject with a 400 — the app now sends only standard fields to env-configured providers;
+(2) environment variables now take precedence over everything else and are re-read at
+request time, never baked at build time; (3) each provider call is bounded by
+`ZAI_TIMEOUT_MS` (15s default) instead of hanging until the platform kills the function.
+To see which case you're in, open `/api/ai-status` — its `testCall.error` carries the
+provider's actual response (HTTP status + message, secrets redacted). Common fixes:
+include the version path in `ZAI_BASE_URL` (e.g. `https://api.groq.com/openai/v1`), use
+a `ZAI_MODEL` your key allows, and redeploy after any environment change.
+
 **Translations work but there's no word-by-word breakdown / an "AI lessons are off" hint.**
 The AI service isn't configured on that host. Lines are being translated by the built-in free
 machine translator (translation only). Set `ZAI_BASE_URL`, `ZAI_API_KEY` and `ZAI_MODEL` —
 see step 6 — and redeploy; the full experience unlocks instantly (old machine translations
-are never cached, so they upgrade automatically).
+are never cached, so they upgrade automatically). If the variables ARE already set, open
+`/api/ai-status`: the AI layer is reachable but failing (bad key, wrong model, unreachable
+host), and its `testCall.error` says which.
 
 **"Translation is not available on this host..." (hard error).**
 The AI service is not configured AND the free machine translator couldn't be reached (its

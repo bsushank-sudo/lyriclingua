@@ -6,6 +6,12 @@ import { chatJson } from "@/lib/llm";
 import { isAiNotConfigured } from "@/lib/zai";
 import { machineTranslateLines } from "@/lib/mt";
 
+// Vercel serverless: an AI translation batch (plus its built-in retries) can
+// legitimately take tens of seconds — allow up to the Hobby-plan maximum
+// instead of the ~10s default, so long lines don't surface as fake "hiccups".
+export const maxDuration = 60;
+
+
 const bodySchema = z.object({
   songTitle: z.string().trim().min(1).max(200),
   artist: z.string().trim().max(200).optional().default(""),

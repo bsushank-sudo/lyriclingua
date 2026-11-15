@@ -3,6 +3,11 @@ import { z } from "zod";
 import { chatText } from "@/lib/llm";
 import { isAiNotConfigured } from "@/lib/zai";
 
+// Vercel serverless: AI calls can take tens of seconds — allow up to the
+// Hobby-plan maximum instead of the ~10s default.
+export const maxDuration = 60;
+
+
 const bodySchema = z.object({
   messages: z
     .array(

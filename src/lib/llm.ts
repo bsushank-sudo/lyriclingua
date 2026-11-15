@@ -30,8 +30,11 @@ type Zai = Awaited<ReturnType<typeof getZAI>>;
  * - When configured through env vars (Vercel/Netlify + a bring-your-own
  *   OpenAI-compatible endpoint), unknown fields are best omitted, and an
  *   explicit `ZAI_MODEL` (if the operator set one) is passed through.
+ *
+ * Exported so `/api/ai-status` can build the exact production-shaped probe
+ * request (same model / thinking logic) for its diagnostic test call.
  */
-function chatBody(messages: ChatMessage[]): Record<string, unknown> {
+export function chatBody(messages: ChatMessage[]): Record<string, unknown> {
   const body: Record<string, unknown> = {
     messages: messages.map((m) => ({ role: m.role, content: m.content })),
   };

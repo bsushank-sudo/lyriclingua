@@ -30,6 +30,7 @@ Three design rules:
 │  /api/learn/translate  AI line translations + word breakdowns → TranslationCache │
 │  /api/tts/native    per-language cloud voice · /api/tts basic AI voice           │
 │  /api/tutor         AI tutor chat · /api/flashcards AI cloze cards               │
+│  /api/ai-status     request-time AI diagnostics (env · host · one-word test call)│
 └──────────────┬─────────────────────────────────────────────────────────────────┘
                │  Prisma (pooled connection string)
 ┌──────────────▼──────────────────── Neon Postgres ─────────────────────────────┐
