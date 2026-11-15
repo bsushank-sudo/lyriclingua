@@ -54,14 +54,20 @@ cp .env.example .env
 #    edit .env and set DATABASE_URL to your Neon connection string
 #    (a local Postgres URL works too)
 
-# 3. Start
-npm run dev            # the schema is pushed automatically during `npm run build`
+# 3. Initialize the configured database, then start
+npm run db:push
+npm run dev
 ```
 
 Open http://localhost:3000, optionally copy `.z-ai-config.example` to `.z-ai-config` with your
 AI credentials to enable the AI-powered lessons, and start learning.
 
 ## Deploy it
+
+`npm run build` generates the Prisma client and compiles the application without
+connecting to or changing the database. Database-backed features require a configured
+`DATABASE_URL` and an initialized schema; run `npm run db:push` separately against the
+intended database before using those features.
 
 See **[DEPLOY.md](./DEPLOY.md)** for the step-by-step guide to host LyricLingua on **Vercel** or
 **Netlify** with a free **Neon** Postgres database.
