@@ -1,0 +1,6 @@
+# Netlify build settings for LyricLingua (Next.js).
+# Netlify auto-detects the Next.js runtime — no plugin config needed.
+# Set DATABASE_URL (Neon) in Netlify: Site configuration → Environment variables.
+[build]
+  command = "npm run build"
+  publish = ".next"

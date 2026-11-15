@@ -1,0 +1,43 @@
+// LyricLingua — learn languages through song lyrics.
+// Privacy model: the server stores ONLY user credentials (username + scrypt hash).
+// All learning progress lives in the user's browser (localStorage), never here.
+// LyricsCache / TranslationCache are anonymous content caches keyed by public
+// song content (never by user identity) to avoid regenerating the same data.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// App-level key/value storage (e.g. the session-signing secret)
+model KeyValue {
+  key   String @id
+  value String
+}
+
+// Anonymous cache: raw LRCLIB track records, keyed by track id
+model LyricsCache {
+  id        String   @id
+  data      String
+  fetchedAt DateTime @default(now())
+}
+
+// Anonymous cache: AI line translations + word breakdowns,
+// keyed by a hash of (song title, languages, lines)
+model TranslationCache {
+  id        String   @id
+  data      String
+  createdAt DateTime @default(now())
+}

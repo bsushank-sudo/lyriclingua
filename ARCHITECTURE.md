@@ -1,0 +1,105 @@
+# LyricLingua — Architecture
+
+Learn languages through song lyrics, one line at a time. A Next.js 16 app you host on
+**Vercel or Netlify** with **Neon Postgres** as the database.
+
+Three design rules:
+
+1. **Local-first** — all learning progress lives in the browser (localStorage), never on the server.
+2. **A song is a book** — start it, pause it, switch to another, reread it; it stays on your shelf
+   until every line is learned.
+3. **The server is a stateless content + auth layer** — accounts and anonymous caches only.
+
+## 1. System at a glance
+
+```
+┌──────────────────────────── Browser (each learner) ────────────────────────────┐
+│  Next.js client SPA — one route (src/app/page.tsx → AppRoot)                    │
+│  views: auth · setup (song search + Your song shelf) · learn (session)          │
+│         · flashcards · word log · AI tutor sheet                                 │
+│                                                                                 │
+│  Zustand store, persisted → localStorage "lyriclingua:<username>"               │
+│  (song shelf · linesDone · word log · flashcards · AI cards · settings)          │
+│  useSpeech: device / cloud / AI pronunciation engines                           │
+└──────────────┬─────────────────────────────────────────────────────────────────┘
+               │  fetch — same-origin /api/* (all relative paths)
+┌──────────────▼────────────── Next.js server (route handlers) ──────────────────┐
+│  /api/auth/*        register · login · logout · me   (scrypt + signed cookie)  │
+│  /api/songs/search  LRCLIB track search                                         │
+│  /api/songs/lyrics  LRCLIB lyrics → LyricsCache                                  │
+│  /api/learn/translate  AI line translations + word breakdowns → TranslationCache │
+│  /api/tts/native    per-language cloud voice · /api/tts basic AI voice           │
+│  /api/tutor         AI tutor chat · /api/flashcards AI cloze cards               │
+└──────────────┬─────────────────────────────────────────────────────────────────┘
+               │  Prisma (pooled connection string)
+┌──────────────▼──────────────────── Neon Postgres ─────────────────────────────┐
+│  User (username, scrypt passwordHash) · KeyValue (session secret)               │
+│  LyricsCache · TranslationCache — anonymous, keyed by public song content,      │
+│  never by user identity. ⚠ No learning progress is ever written here.           │
+└─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## 2. The song-as-book model (client store)
+
+`SongProgress = { linesDone: number[], total, completedAt?, … }`
+
+- **startSong** → a track lands on “Your song shelf” the moment a session opens.
+- **recordLine** → each line you *Mark as learned* is appended (idempotent).
+- Session rhythm: pick **1 / 2 / 4 / 8 lines or the whole song** → study each line
+  (reveal translation, play audio, tap any word) → when the session’s lines are done,
+  an interstitial offers **“Mark as done & next lines”** (session keeps rolling) or
+  **“Go to homepage”** (pause). Repeat until `linesDone` covers the song.
+- **Pause** = simply leaving; `resumeStart()` reopens at the first unlearned line.
+- **completeSong** → stamped with `completedAt`; **restartSong** → reread from line 1.
+
+Words tapped as *learned* become `WordEntry { word, base, meaning, note, sourceLine }`
+in the word log → the flashcard deck (flip, audio, self-grading) → optionally
+AI-generated cloze cards. Everything is exportable as JSON / clearable in-app.
+
+## 3. Data flow of one session
+
+1. **Search** → `/api/songs/search` → LRCLIB (public lyric library, no key needed).
+2. **Open track** → `/api/songs/lyrics` → synced lines from LRCLIB, cached in Neon.
+3. **Start session** → `/api/learn/translate` translates the next N lines: each returns
+   translation + per-word entries (dictionary form, meaning, grammar note) — cached in
+   `TranslationCache` so replays are instant and cheap.
+4. **Tap a word** → popover straight from the cached result; “Add to word log” files it.
+5. **Mark as done** → `linesDone` grows, line words enter the log → next lines or home.
+6. **Review** → flashcards view builds a deck from the log; AI cards on demand.
+
+## 4. Privacy model — what lives where
+
+| Data | Where |
+|---|---|
+| Song shelf, lines learned, word log, flashcards, tutor history, settings | browser localStorage (per username) |
+| Account | Neon: username + scrypt hash only (no email, no tracking) |
+| Lyrics / translations | Neon: anonymous content caches keyed by song content |
+| Audio | generated on demand, played client-side, never stored |
+
+## 5. Deployment
+
+- **Vercel (recommended) or Netlify** — `netlify.toml` included; both run
+  `npm run build` = `prisma generate && prisma db push && next build`, so Neon tables
+  are created automatically on first build.
+- **Neon** — free project, copy the **pooled** connection string into `DATABASE_URL`
+  (Vercel/Netlify env var). See `DEPLOY.md` in this zip for the 10-minute walkthrough.
+- **AI features** (translations, word breakdowns, tutor, AI cards, AI voice) use
+  `z-ai-web-dev-sdk` on the server; optionally add a `.z-ai-config` with your own
+  OpenAI-compatible credentials. Without it the app still fully works using cached
+  translations and browser/cloud voices.
+
+## 6. Key files
+
+```
+src/app/page.tsx                 the one route → AppRoot
+src/components/app/              app-root · setup-view (search+shelf) · learn-view (session)
+                                 · flashcards-view · word-log-view · tutor-sheet · word-chip
+src/lib/store.ts                 Zustand local-first store (song-as-book, word log)
+src/lib/api.ts                   typed fetch client for all /api routes
+src/hooks/use-speech.ts           pronunciation engine chooser (device/cloud/AI)
+src/app/api/…                    route handlers listed in §1
+prisma/schema.prisma             User · KeyValue · LyricsCache · TranslationCache
+```
+
+Stack: Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 + shadcn/ui · Zustand ·
+Framer Motion · Prisma + Neon · lyrics via LRCLIB · AI via z-ai-web-dev-sdk.
