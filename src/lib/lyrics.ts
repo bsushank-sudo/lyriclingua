@@ -1,5 +1,3 @@
-import { db } from "@/lib/db";
-
 // LRCLIB provides the same synced lyrics catalogs that music platforms show.
 const BASE = "https://lrclib.net/api";
 const UA = "LyricLingua/1.0 (song-based language-learning app)";
@@ -49,7 +47,7 @@ export async function searchTracks(q: string): Promise<TrackSummary[]> {
   const url = `${BASE}/search?q=${encodeURIComponent(q)}`;
   const raw = await fetchJson<TrackRecord[]>(url);
   return raw
-    .filter((r) => typeof r.plainLyrics === "string" && r.plainLyrics.trim().length > 0)
+    .filter((r) => Boolean(r.plainLyrics?.trim() || r.syncedLyrics?.trim()))
     .map((r) => ({
       id: String(r.id ?? ""),
       trackName: r.trackName ?? "Unknown track",
@@ -61,16 +59,8 @@ export async function searchTracks(q: string): Promise<TrackSummary[]> {
 }
 
 export async function getTrack(id: string): Promise<TrackRecord> {
-  const cached = await db.lyricsCache.findUnique({ where: { id } });
-  if (cached) return JSON.parse(cached.data) as TrackRecord;
-  const rec = await fetchJson<TrackRecord>(`${BASE}/get/${encodeURIComponent(id)}`);
-  // Anonymous content cache, keyed by public track id only.
-  await db.lyricsCache.upsert({
-    where: { id },
-    create: { id, data: JSON.stringify(rec) },
-    update: {},
-  });
-  return rec;
+  // Public lyrics remain available without database configuration.
+  return fetchJson<TrackRecord>(`${BASE}/get/${encodeURIComponent(id)}`);
 }
 
 function parseLrcTimestamps(raw: string): { timeMs: number | null; text: string } {
