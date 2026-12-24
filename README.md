@@ -1,5 +1,9 @@
 # LyricLingua
 
+[![Live on Vercel](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel&logoColor=white)](https://lyriclingua.vercel.app)
+
+**Live Site:** https://lyriclingua.vercel.app
+
 Learn languages through the songs you love — one lyric line at a time.
 
 Pick the language you speak and the language you're learning, search any song, choose how many
